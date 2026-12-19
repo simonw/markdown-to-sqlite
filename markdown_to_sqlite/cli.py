@@ -5,7 +5,7 @@ from sqlite_utils import Database
 import hashlib
 import markdown
 import yamldown
-from yaml.scanner import ScannerError
+from yaml import YAMLError
 
 
 @click.command()
@@ -23,22 +23,21 @@ def cli(paths, dbname, table):
     md = markdown.Markdown()
     docs = []
     for path in paths:
-        try: 
-            metadata, text = yamldown.load(open(path))
-            html = md.convert(text)
-            doc = {
-                "_id": hashlib.sha1(path.encode("utf8")).hexdigest(),
-                "_path": path,
-                "text": text,
-                "html": html,
-                **(metadata or {}),
-            }
-        except (TypeError, ScannerError):
-            doc = {
-                "_id": hashlib.sha1(path.encode("utf8")).hexdigest(),
-                "_path": path,
-                "text": text,
-                "html": html,
-            }
+        with open(path) as source:
+            try:
+                metadata, text = yamldown.load(source)
+            except (TypeError, YAMLError):
+                # Keep the original document when its front matter cannot be parsed.
+                source.seek(0)
+                text = source.read()
+                metadata = {}
+        doc = {
+            "_id": hashlib.sha1(path.encode("utf8")).hexdigest(),
+            "_path": path,
+            "text": text,
+            "html": md.reset().convert(text),
+        }
+        if isinstance(metadata, dict):
+            doc.update(metadata)
         docs.append(doc)
     db[table].upsert_all(docs, pk="_id")

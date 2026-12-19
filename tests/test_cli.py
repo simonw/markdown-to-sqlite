@@ -106,3 +106,27 @@ def test_basic(tmpdir):
     assert 'Water' in three["html"]
     assert 'Method' in three["html"]
     assert 'images' in three["html"]
+
+
+def test_bad_frontmatter_uses_current_file(tmpdir):
+    db_path = str(tmpdir / "docs.db")
+    good = tmpdir / "first.md"
+    bad = tmpdir / "second.md"
+    good.write("# First\n\n[link]: https://example.com/")
+    source = "---\ntitle: @invalid\n---\n# Second\n\n[link]"
+    bad.write(source)
+    result = CliRunner().invoke(cli.cli, [db_path, "docs", str(good), str(bad)])
+    assert result.exit_code == 0, result.output
+    rows = {row["_path"]: row for row in Database(db_path)["docs"].rows}
+    assert rows[str(bad)]["text"] == source
+    assert "<h1>Second</h1>" in rows[str(bad)]["html"]
+    assert "example.com" not in rows[str(bad)]["html"]
+
+
+def test_bad_frontmatter_in_first_file(tmpdir):
+    db_path = str(tmpdir / "docs.db")
+    bad = tmpdir / "bad.md"
+    bad.write("---\ntitle: @invalid\n---\nText")
+    result = CliRunner().invoke(cli.cli, [db_path, "docs", str(bad)])
+    assert result.exit_code == 0, result.output
+    assert next(Database(db_path)["docs"].rows)["text"] == bad.read()
